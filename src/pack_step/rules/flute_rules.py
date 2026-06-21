@@ -28,12 +28,16 @@ def _scale_gsm(base_min: int, base_max: int, features: ProductFeatures) -> int:
 
 
 def recommend_flute_type(features: ProductFeatures) -> FluteType:
-    if features.weight_kg > 12.0 or (
-        features.density_kg_m3 > 800 and features.fragility_proxy > 0.5
+    if (
+        features.material_fragility >= 0.85
+        or features.weight_kg > 12.0
+        or (features.density_kg_m3 > 800 and features.fragility_proxy > 0.5)
     ):
         return FluteType.A
-    if 5.0 < features.weight_kg <= 12.0 or (
-        features.aspect_ratio > 1.2 and features.weight_kg > 3.0
+    if (
+        5.0 < features.weight_kg <= 12.0
+        or features.material_fragility >= 0.55
+        or (features.aspect_ratio > 1.2 and features.weight_kg > 3.0)
     ):
         return FluteType.C
     if 1.5 < features.weight_kg <= 5.0 or (

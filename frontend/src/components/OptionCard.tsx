@@ -16,6 +16,23 @@ function formatMedium(medium: string): string {
   return mediumLabels[medium] ?? medium
 }
 
+function formatWrappingDetail(wrapping: PackagingOption['recommendation']['wrapping']): string {
+  const parts = [
+    formatMedium(wrapping.medium),
+    `${wrapping.rounds} layer${wrapping.rounds === 1 ? '' : 's'}`,
+  ]
+  if (wrapping.paper_gsm != null) {
+    parts.push(`${wrapping.paper_gsm} gsm`)
+  }
+  if (wrapping.film_thickness_microns != null) {
+    parts.push(`${wrapping.film_thickness_microns} µm`)
+  }
+  if (wrapping.flute) {
+    parts.push(`Flute ${wrapping.flute.flute_type}`)
+  }
+  return parts.join(' · ')
+}
+
 export function OptionCard({ option, selected, onSelect }: OptionCardProps) {
   const { recommendation } = option
   const { wrapping, inner_dimensions, fefco, calculations } = recommendation
@@ -51,11 +68,7 @@ export function OptionCard({ option, selected, onSelect }: OptionCardProps) {
         </div>
         <div>
           <dt>Wrapping</dt>
-          <dd>
-            {formatMedium(wrapping.medium)} · {wrapping.rounds} layer
-            {wrapping.rounds === 1 ? '' : 's'}
-            {wrapping.flute ? ` · Flute ${wrapping.flute.flute_type}` : ''}
-          </dd>
+          <dd>{formatWrappingDetail(wrapping)}</dd>
         </div>
         <div>
           <dt>Total weight</dt>

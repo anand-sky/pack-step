@@ -115,13 +115,36 @@
   box-shadow: 0 0 0 3px rgba(196, 92, 38, 0.15);
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   border: none;
   background: transparent;
   font: inherit;
   padding: 0.45rem 0;
   outline: none;
+}
+
+.select-wrap {
+  padding-right: 0.5rem;
+}
+
+.form-section {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.form-section legend {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 0;
+  margin-bottom: 0.25rem;
 }
 
 .field-unit,

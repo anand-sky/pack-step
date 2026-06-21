@@ -15,6 +15,24 @@ class WrappingMedium(str, Enum):
     FLUTE_MEDIUM = "flute_medium"
 
 
+class ProductMaterial(str, Enum):
+    METAL = "metal"
+    WOOD = "wood"
+    CERAMIC = "ceramic"
+    GLASS = "glass"
+    PLASTIC = "plastic"
+    RUBBER = "rubber"
+    TEXTILE = "textile"
+    COMPOSITE = "composite"
+    OTHER = "other"
+
+
+class ProductShape(str, Enum):
+    RECTANGULAR = "rectangular"
+    CYLINDRICAL = "cylindrical"
+    IRREGULAR = "irregular"
+
+
 class FluteType(str, Enum):
     E = "E"
     B = "B"
@@ -46,6 +64,28 @@ MATERIAL_THICKNESS_MM: dict[str, float] = {
     "flute_medium": 0.0,  # uses flute thickness instead
 }
 
+# Relative fragility by product material (0 = durable, 1 = very fragile).
+MATERIAL_FRAGILITY: dict[ProductMaterial, float] = {
+    ProductMaterial.METAL: 0.25,
+    ProductMaterial.WOOD: 0.35,
+    ProductMaterial.PLASTIC: 0.40,
+    ProductMaterial.RUBBER: 0.45,
+    ProductMaterial.COMPOSITE: 0.50,
+    ProductMaterial.TEXTILE: 0.55,
+    ProductMaterial.OTHER: 0.50,
+    ProductMaterial.CERAMIC: 0.88,
+    ProductMaterial.GLASS: 0.95,
+}
+
+# Extra wrap surface allowance for non-rectangular shapes.
+SHAPE_SURFACE_FACTOR: dict[ProductShape, float] = {
+    ProductShape.RECTANGULAR: 1.0,
+    ProductShape.CYLINDRICAL: 1.08,
+    ProductShape.IRREGULAR: 1.15,
+}
+
+STANDARD_FILM_MICRONS = [15, 17, 20, 23, 25, 30, 35, 50, 75, 100]
+
 
 class ProductInput(BaseModel):
     length_m: float = Field(..., gt=0, le=3.0, description="Product length in meters")
@@ -53,6 +93,13 @@ class ProductInput(BaseModel):
     height_m: float = Field(..., gt=0, le=3.0, description="Product height in meters")
     weight_kg: float = Field(
         ..., gt=0, le=100.0, description="Product weight in kilograms"
+    )
+    product_material: ProductMaterial = Field(
+        ..., description="Material the product is made of"
+    )
+    product_shape: ProductShape = Field(..., description="Overall product geometry")
+    wrapping_material: WrappingMedium = Field(
+        ..., description="Chosen wrapping medium for the product"
     )
 
     @field_validator("width_m")
@@ -75,6 +122,8 @@ class WrappingChoice(BaseModel):
     medium: WrappingMedium
     rounds: int = Field(..., ge=1, le=6)
     flute: FluteSpec | None = None
+    paper_gsm: int | None = Field(default=None, ge=80, le=200)
+    film_thickness_microns: int | None = Field(default=None, ge=15, le=100)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 

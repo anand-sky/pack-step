@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from pack_step.domain.models import ProductInput, WrappingMedium
+from pack_step.domain.models import ProductInput, ProductMaterial, ProductShape, WrappingMedium
 from pack_step.features.engineering import engineer_features, features_as_dict
 from pack_step.rules.fefco_rules import recommend_fefco_style
 from pack_step.rules.flute_rules import recommend_flute_spec, recommend_flute_type
@@ -44,6 +44,15 @@ def _random_products(n_samples: int, rng: np.random.Generator) -> list[ProductIn
                     width_m=width_m,
                     height_m=height_m,
                     weight_kg=weight_kg,
+                    product_material=ProductMaterial(
+                        rng.choice([material.value for material in ProductMaterial])
+                    ),
+                    product_shape=ProductShape(
+                        rng.choice([shape.value for shape in ProductShape])
+                    ),
+                    wrapping_material=WrappingMedium(
+                        rng.choice([medium.value for medium in WrappingMedium])
+                    ),
                 )
             )
         except ValueError:

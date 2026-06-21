@@ -5,7 +5,7 @@ from pathlib import Path
 import typer
 
 from pack_step.data.generate_datasets import DATASET_GENERATORS, save_dataset
-from pack_step.domain.models import ProductInput
+from pack_step.domain.models import ProductInput, ProductMaterial, ProductShape, WrappingMedium
 from pack_step.inference.model_loader import get_registry
 from pack_step.paths import MODELS_DIR, ensure_models_dir
 from pack_step.pipeline.recommend import recommend
@@ -37,6 +37,15 @@ def recommend_cli(
     width: float = typer.Option(..., "--width", help="Product width in meters"),
     height: float = typer.Option(..., "--height", help="Product height in meters"),
     weight: float = typer.Option(..., "--weight", help="Product weight in kg"),
+    material: ProductMaterial = typer.Option(
+        ProductMaterial.OTHER, "--material", help="Product material"
+    ),
+    shape: ProductShape = typer.Option(
+        ProductShape.RECTANGULAR, "--shape", help="Product shape"
+    ),
+    wrapping: WrappingMedium = typer.Option(
+        WrappingMedium.PAPER, "--wrapping", help="Wrapping material"
+    ),
     models_dir: Path | None = typer.Option(None, "--models-dir", help="Path to model directory"),
 ) -> None:
     """Recommend wrapping, inner dimensions, and FEFCO box style."""
@@ -45,6 +54,9 @@ def recommend_cli(
         width_m=width,
         height_m=height,
         weight_kg=weight,
+        product_material=material,
+        product_shape=shape,
+        wrapping_material=wrapping,
     )
     registry = get_registry(models_dir) if models_dir else get_registry()
     result = recommend(product, registry=registry)

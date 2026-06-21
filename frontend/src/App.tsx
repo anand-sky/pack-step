@@ -10,6 +10,9 @@ const defaultInput: ProductInput = {
   width_m: 0.3,
   height_m: 0.25,
   weight_kg: 8.5,
+  product_material: 'ceramic',
+  product_shape: 'rectangular',
+  wrapping_material: 'paper',
 }
 
 function App() {
@@ -52,8 +55,8 @@ function App() {
           <p className="eyebrow">Pack Step</p>
           <h1>Find the right corrugated packaging</h1>
           <p className="hero-copy">
-            Enter your product size and weight. We&apos;ll generate three packaging paths so you
-            can pick what fits best.
+            Enter product size, weight, material, shape, and wrapping choice. We&apos;ll
+            generate three packaging paths so you can pick what fits best.
           </p>
         </div>
         {modelsReady === false && (

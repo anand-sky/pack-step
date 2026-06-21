@@ -1,8 +1,26 @@
+export type ProductMaterial =
+  | 'metal'
+  | 'wood'
+  | 'ceramic'
+  | 'glass'
+  | 'plastic'
+  | 'rubber'
+  | 'textile'
+  | 'composite'
+  | 'other'
+
+export type ProductShape = 'rectangular' | 'cylindrical' | 'irregular'
+
+export type WrappingMedium = 'paper' | 'plastic_film' | 'flute_medium'
+
 export interface ProductInput {
   length_m: number
   width_m: number
   height_m: number
   weight_kg: number
+  product_material: ProductMaterial
+  product_shape: ProductShape
+  wrapping_material: WrappingMedium
 }
 
 export interface FluteSpec {
@@ -13,9 +31,11 @@ export interface FluteSpec {
 }
 
 export interface WrappingChoice {
-  medium: 'paper' | 'plastic_film' | 'flute_medium'
+  medium: WrappingMedium
   rounds: number
   flute: FluteSpec | null
+  paper_gsm: number | null
+  film_thickness_microns: number | null
   confidence: number
 }
 

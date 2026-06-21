@@ -1,6 +1,13 @@
 from dataclasses import dataclass
 
-from pack_step.domain.models import ProductInput
+from pack_step.domain.models import (
+    MATERIAL_FRAGILITY,
+    ProductInput,
+    ProductMaterial,
+    ProductShape,
+    SHAPE_SURFACE_FACTOR,
+    STANDARD_GSM,
+)
 
 
 @dataclass(frozen=True)
@@ -17,6 +24,10 @@ class ProductFeatures:
     perimeter_m: float
     aspect_ratio: float
     fragility_proxy: float
+    product_material: ProductMaterial
+    product_shape: ProductShape
+    material_fragility: float
+    shape_surface_factor: float
 
 
 def engineer_features(product: ProductInput) -> ProductFeatures:
@@ -34,11 +45,17 @@ def engineer_features(product: ProductInput) -> ProductFeatures:
     perimeter_m = 2.0 * (length_m + width_m)
     aspect_ratio = height_m / width_m if width_m > 0 else 0.0
 
-    # Higher values suggest more care needed (0–1 scale)
+    material_fragility = MATERIAL_FRAGILITY[product.product_material]
+    shape_surface_factor = SHAPE_SURFACE_FACTOR[product.product_shape]
+
     density_factor = min(density_kg_m3 / 1000.0, 1.0)
     aspect_factor = min(aspect_ratio / 2.0, 1.0)
     weight_factor = min(weight_kg / 20.0, 1.0)
-    fragility_proxy = 0.4 * density_factor + 0.3 * aspect_factor + 0.3 * weight_factor
+    geometry_fragility = 0.4 * density_factor + 0.3 * aspect_factor + 0.3 * weight_factor
+    fragility_proxy = min(
+        1.0,
+        0.35 * geometry_fragility + 0.45 * material_fragility + 0.20 * weight_factor,
+    )
 
     return ProductFeatures(
         length_m=length_m,
@@ -53,10 +70,15 @@ def engineer_features(product: ProductInput) -> ProductFeatures:
         perimeter_m=perimeter_m,
         aspect_ratio=aspect_ratio,
         fragility_proxy=fragility_proxy,
+        product_material=product.product_material,
+        product_shape=product.product_shape,
+        material_fragility=material_fragility,
+        shape_surface_factor=shape_surface_factor,
     )
 
 
 def features_as_dict(features: ProductFeatures) -> dict[str, float]:
+    """Numeric feature columns used by trained CatBoost models."""
     return {
         "length_m": features.length_m,
         "width_m": features.width_m,
@@ -74,6 +96,4 @@ def features_as_dict(features: ProductFeatures) -> dict[str, float]:
 
 
 def round_to_standard_gsm(value: float) -> int:
-    from pack_step.domain.models import STANDARD_GSM
-
     return min(STANDARD_GSM, key=lambda g: abs(g - value))

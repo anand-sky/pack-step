@@ -1,27 +1,31 @@
 import pytest
 
-from pack_step.domain.models import ProductInput, WrappingMedium
+from pack_step.domain.models import WrappingMedium
 from pack_step.pipeline.recommend import recommend
+
+from factories import make_product
 
 
 def test_calculations_include_basic_inputs():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.25, weight_kg=8.5)
+    product = make_product()
     result = recommend(product)
     assert result.inputs == product
     assert result.inputs.weight_kg == 8.5
 
 
 def test_derived_features_in_calculations():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.25, weight_kg=8.5)
+    product = make_product()
     result = recommend(product)
     derived = result.calculations.derived_features
     assert derived.length_mm == pytest.approx(400.0)
     assert derived.volume_m3 == pytest.approx(0.03)
     assert 0.0 <= derived.fragility_proxy <= 1.0
+    assert derived.product_material == "other"
+    assert derived.product_shape == "rectangular"
 
 
 def test_wrapping_weight_increases_with_rounds():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.25, weight_kg=2.5)
+    product = make_product(weight_kg=2.5)
     result = recommend(product)
     ww = result.calculations.wrapping_weight
     summary = result.calculations.weight_summary
@@ -34,7 +38,11 @@ def test_wrapping_weight_increases_with_rounds():
 
 
 def test_flute_medium_weight_uses_total_board_gsm():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.35, weight_kg=16.0)
+    product = make_product(
+        height_m=0.35,
+        weight_kg=16.0,
+        wrapping_material=WrappingMedium.FLUTE_MEDIUM,
+    )
     result = recommend(product)
     assert result.wrapping.medium == WrappingMedium.FLUTE_MEDIUM
     flute_calc = result.calculations.flute_spec
@@ -48,7 +56,7 @@ def test_flute_medium_weight_uses_total_board_gsm():
 
 
 def test_inner_dimension_calculation_breakdown():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.25, weight_kg=8.5)
+    product = make_product()
     result = recommend(product)
     inner_calc = result.calculations.inner_dimensions
     assert inner_calc.rule_inner_length_mm == pytest.approx(
@@ -64,7 +72,7 @@ def test_inner_dimension_calculation_breakdown():
 
 
 def test_fefco_calculation_volumes():
-    product = ProductInput(length_m=0.4, width_m=0.3, height_m=0.25, weight_kg=8.5)
+    product = make_product()
     result = recommend(product)
     fefco_calc = result.calculations.fefco
     assert fefco_calc.product_volume_m3 == pytest.approx(0.03)

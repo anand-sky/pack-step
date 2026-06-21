@@ -5,6 +5,7 @@ from pack_step.domain.models import (
     FEFCO_NAMES,
     FefcoStyle,
     FluteSpec,
+    FluteType,
     InnerDimensions,
     PackagingOption,
     PackagingOptionsResponse,
@@ -17,12 +18,12 @@ from pack_step.domain.models import (
 from pack_step.features.engineering import ProductFeatures, engineer_features
 from pack_step.inference.model_loader import ModelRegistry, get_registry
 from pack_step.inference.steps.fefco import predict_fefco_style
-from pack_step.inference.steps.flute import predict_flute_spec
 from pack_step.inference.steps.inner_dims import predict_inner_dimensions
-from pack_step.inference.steps.rounds import predict_wrapping_rounds
-from pack_step.inference.steps.wrapping import predict_wrapping_medium
 from pack_step.rules.fefco_rules import compute_efficiency_score
+from pack_step.rules.flute_rules import recommend_flute_spec
 from pack_step.rules.inner_dim_rules import InnerDimensionRecommendation
+from pack_step.rules.rounds_rules import recommend_wrapping_rounds
+from pack_step.rules.wrapping_spec_rules import recommend_film_microns, recommend_paper_gsm
 
 
 @dataclass(frozen=True)
@@ -32,11 +33,51 @@ class PipelineState:
     wrapping_conf: float
     flute_spec: FluteSpec | None
     flute_conf: float | None
+    paper_gsm: int | None
+    film_thickness_microns: int | None
     rounds: int
     rounds_conf: float
     inner: InnerDimensions
     inner_conf: float
     fefco: FefcoStyle
+
+
+def _flute_spec_from_rules(features: ProductFeatures) -> FluteSpec:
+    spec = recommend_flute_spec(features)
+    return FluteSpec(
+        flute_type=FluteType(spec.flute_type.value),
+        outer_liner_gsm=spec.outer_liner_gsm,
+        medium_gsm=spec.medium_gsm,
+        inner_liner_gsm=spec.inner_liner_gsm,
+    )
+
+
+def _resolve_wrapping_spec(
+    product: ProductInput,
+    features: ProductFeatures,
+) -> tuple[
+    WrappingMedium,
+    float,
+    FluteSpec | None,
+    float | None,
+    int | None,
+    int | None,
+]:
+    medium = product.wrapping_material
+    flute_spec: FluteSpec | None = None
+    flute_conf: float | None = None
+    paper_gsm: int | None = None
+    film_microns: int | None = None
+
+    if medium == WrappingMedium.PAPER:
+        paper_gsm = recommend_paper_gsm(features)
+    elif medium == WrappingMedium.PLASTIC_FILM:
+        film_microns = recommend_film_microns(features)
+    else:
+        flute_spec = _flute_spec_from_rules(features)
+        flute_conf = 1.0
+
+    return medium, 1.0, flute_spec, flute_conf, paper_gsm, film_microns
 
 
 def _build_recommendation(
@@ -48,6 +89,8 @@ def _build_recommendation(
         medium=state.medium,
         rounds=state.rounds,
         flute=state.flute_spec,
+        paper_gsm=state.paper_gsm,
+        film_thickness_microns=state.film_thickness_microns,
         confidence=state.wrapping_conf,
     )
     calculations = build_step_calculations(
@@ -64,6 +107,8 @@ def _build_recommendation(
         fefco_code=fefco.code,
         fefco_conf=fefco.confidence,
         efficiency_score=fefco.efficiency_score,
+        paper_gsm=state.paper_gsm,
+        film_thickness_microns=state.film_thickness_microns,
     )
     return PackagingRecommendation(
         inputs=product,
@@ -87,19 +132,23 @@ def _run_pipeline(
     use_rules_fallback: bool,
 ) -> PipelineState:
     features = engineer_features(product)
-
-    wrapping_partial = predict_wrapping_medium(features, registry, use_rules_fallback)
-    medium = wrapping_partial.medium
-    wrapping_conf = wrapping_partial.confidence
-
-    flute_spec = None
-    flute_conf = None
-    if medium == WrappingMedium.FLUTE_MEDIUM:
-        flute_spec, flute_conf = predict_flute_spec(features, registry, use_rules_fallback)
-
-    rounds, rounds_conf = predict_wrapping_rounds(
-        features, medium, flute_spec, registry, use_rules_fallback
+    medium, wrapping_conf, flute_spec, flute_conf, paper_gsm, film_microns = (
+        _resolve_wrapping_spec(product, features)
     )
+
+    flute_rule = None
+    if flute_spec is not None:
+        from pack_step.rules.flute_rules import FluteRecommendation
+
+        flute_rule = FluteRecommendation(
+            flute_type=FluteType(flute_spec.flute_type.value),
+            outer_liner_gsm=flute_spec.outer_liner_gsm,
+            medium_gsm=flute_spec.medium_gsm,
+            inner_liner_gsm=flute_spec.inner_liner_gsm,
+        )
+
+    rounds = recommend_wrapping_rounds(features, medium, flute_rule)
+    rounds_conf = 1.0
 
     inner, inner_conf = predict_inner_dimensions(
         features, medium, rounds, flute_spec, registry, use_rules_fallback
@@ -113,6 +162,8 @@ def _run_pipeline(
         wrapping_conf=wrapping_conf,
         flute_spec=flute_spec,
         flute_conf=flute_conf,
+        paper_gsm=paper_gsm,
+        film_thickness_microns=film_microns,
         rounds=rounds,
         rounds_conf=rounds_conf,
         inner=inner,
@@ -207,6 +258,8 @@ def recommend_options(
         wrapping_conf=base_state.wrapping_conf,
         flute_spec=base_state.flute_spec,
         flute_conf=base_state.flute_conf,
+        paper_gsm=base_state.paper_gsm,
+        film_thickness_microns=base_state.film_thickness_microns,
         rounds=protective_rounds,
         rounds_conf=base_state.rounds_conf,
         inner=protective_inner,

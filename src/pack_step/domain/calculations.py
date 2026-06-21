@@ -12,6 +12,9 @@ class DerivedFeaturesCalculation(BaseModel):
     perimeter_m: float
     aspect_ratio: float
     fragility_proxy: float
+    product_material: str
+    product_shape: str
+    material_fragility: float
 
 
 class WrappingMediumCalculation(BaseModel):
@@ -38,6 +41,8 @@ class WrappingWeightCalculation(BaseModel):
     wrap_surface_area_m2: float
     effective_gsm: float
     gsm_per_layer: float
+    paper_gsm: int | None = None
+    film_thickness_microns: int | None = None
     rounds: int
     wrapping_weight_kg: float
     weight_increase_kg: float

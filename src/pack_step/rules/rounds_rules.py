@@ -1,4 +1,4 @@
-from pack_step.domain.models import WrappingMedium
+from pack_step.domain.models import ProductShape, WrappingMedium
 from pack_step.features.engineering import ProductFeatures
 from pack_step.rules.flute_rules import FluteRecommendation
 
@@ -8,6 +8,7 @@ def recommend_wrapping_rounds(
     medium: WrappingMedium,
     flute: FluteRecommendation | None = None,
 ) -> int:
+    """Wrap layer count for transport safety (material, shape, and medium)."""
     perimeter_mm = features.perimeter_m * 1000.0
 
     if medium == WrappingMedium.PAPER:
@@ -29,5 +30,18 @@ def recommend_wrapping_rounds(
             rounds += 1
         if flute and flute.flute_type.value == "A":
             rounds += 1
+
+    if features.material_fragility >= 0.85:
+        rounds += 1
+    elif features.material_fragility >= 0.55:
+        rounds += 1
+
+    if features.product_shape == ProductShape.CYLINDRICAL:
+        rounds += 1
+    elif features.product_shape == ProductShape.IRREGULAR:
+        rounds += 1
+
+    if features.material_fragility >= 0.85 and features.weight_kg > 5.0:
+        rounds += 1
 
     return max(1, min(6, rounds))
