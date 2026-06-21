@@ -1,0 +1,39 @@
+[project]
+name = "pack-step"
+version = "0.1.0"
+description = "CatBoost-based cardboard box packaging recommendation service"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "catboost>=1.2.7",
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "pydantic>=2.0",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "typer>=0.12",
+    "scikit-learn>=1.4",
+]
+
+[project.scripts]
+pack-step = "pack_step.cli.main:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pack_step"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/pack_step", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]

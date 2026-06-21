@@ -1,0 +1,241 @@
+from dataclasses import dataclass
+
+from pack_step.calculations.build import build_step_calculations
+from pack_step.domain.models import (
+    FEFCO_NAMES,
+    FefcoStyle,
+    FluteSpec,
+    InnerDimensions,
+    PackagingOption,
+    PackagingOptionsResponse,
+    PackagingRecommendation,
+    ProductInput,
+    StepConfidence,
+    WrappingChoice,
+    WrappingMedium,
+)
+from pack_step.features.engineering import ProductFeatures, engineer_features
+from pack_step.inference.model_loader import ModelRegistry, get_registry
+from pack_step.inference.steps.fefco import predict_fefco_style
+from pack_step.inference.steps.flute import predict_flute_spec
+from pack_step.inference.steps.inner_dims import predict_inner_dimensions
+from pack_step.inference.steps.rounds import predict_wrapping_rounds
+from pack_step.inference.steps.wrapping import predict_wrapping_medium
+from pack_step.rules.fefco_rules import compute_efficiency_score
+from pack_step.rules.inner_dim_rules import InnerDimensionRecommendation
+
+
+@dataclass(frozen=True)
+class PipelineState:
+    features: ProductFeatures
+    medium: WrappingMedium
+    wrapping_conf: float
+    flute_spec: FluteSpec | None
+    flute_conf: float | None
+    rounds: int
+    rounds_conf: float
+    inner: InnerDimensions
+    inner_conf: float
+    fefco: FefcoStyle
+
+
+def _build_recommendation(
+    product: ProductInput,
+    state: PipelineState,
+    fefco: FefcoStyle,
+) -> PackagingRecommendation:
+    wrapping = WrappingChoice(
+        medium=state.medium,
+        rounds=state.rounds,
+        flute=state.flute_spec,
+        confidence=state.wrapping_conf,
+    )
+    calculations = build_step_calculations(
+        product=product,
+        features=state.features,
+        medium=state.medium,
+        wrapping_conf=state.wrapping_conf,
+        flute=state.flute_spec,
+        flute_conf=state.flute_conf,
+        rounds=state.rounds,
+        rounds_conf=state.rounds_conf,
+        inner=state.inner,
+        inner_conf=state.inner_conf,
+        fefco_code=fefco.code,
+        fefco_conf=fefco.confidence,
+        efficiency_score=fefco.efficiency_score,
+    )
+    return PackagingRecommendation(
+        inputs=product,
+        calculations=calculations,
+        wrapping=wrapping,
+        inner_dimensions=state.inner,
+        fefco=fefco,
+        confidence=StepConfidence(
+            wrapping=state.wrapping_conf,
+            flute=state.flute_conf,
+            rounds=state.rounds_conf,
+            inner_dimensions=state.inner_conf,
+            fefco=fefco.confidence,
+        ),
+    )
+
+
+def _run_pipeline(
+    product: ProductInput,
+    registry: ModelRegistry,
+    use_rules_fallback: bool,
+) -> PipelineState:
+    features = engineer_features(product)
+
+    wrapping_partial = predict_wrapping_medium(features, registry, use_rules_fallback)
+    medium = wrapping_partial.medium
+    wrapping_conf = wrapping_partial.confidence
+
+    flute_spec = None
+    flute_conf = None
+    if medium == WrappingMedium.FLUTE_MEDIUM:
+        flute_spec, flute_conf = predict_flute_spec(features, registry, use_rules_fallback)
+
+    rounds, rounds_conf = predict_wrapping_rounds(
+        features, medium, flute_spec, registry, use_rules_fallback
+    )
+
+    inner, inner_conf = predict_inner_dimensions(
+        features, medium, rounds, flute_spec, registry, use_rules_fallback
+    )
+
+    fefco = predict_fefco_style(features, inner, medium, registry, use_rules_fallback)
+
+    return PipelineState(
+        features=features,
+        medium=medium,
+        wrapping_conf=wrapping_conf,
+        flute_spec=flute_spec,
+        flute_conf=flute_conf,
+        rounds=rounds,
+        rounds_conf=rounds_conf,
+        inner=inner,
+        inner_conf=inner_conf,
+        fefco=fefco,
+    )
+
+
+def _fefco_style_for_code(
+    state: PipelineState,
+    code: str,
+    confidence: float | None = None,
+) -> FefcoStyle:
+    inner_rec = InnerDimensionRecommendation(
+        length_mm=state.inner.length_mm,
+        width_mm=state.inner.width_mm,
+        height_mm=state.inner.height_mm,
+        clearance_mm=0.0,
+    )
+    efficiency = compute_efficiency_score(state.features, inner_rec, code)
+    return FefcoStyle(
+        code=code,
+        name=FEFCO_NAMES[code],
+        efficiency_score=round(efficiency, 4),
+        confidence=confidence if confidence is not None else state.fefco.confidence,
+    )
+
+
+def _rank_fefco_codes(state: PipelineState) -> list[tuple[str, float]]:
+    inner_rec = InnerDimensionRecommendation(
+        length_mm=state.inner.length_mm,
+        width_mm=state.inner.width_mm,
+        height_mm=state.inner.height_mm,
+        clearance_mm=0.0,
+    )
+    ranked = [
+        (code, compute_efficiency_score(state.features, inner_rec, code))
+        for code in FEFCO_NAMES
+    ]
+    ranked.sort(key=lambda item: item[1], reverse=True)
+    return ranked
+
+
+def _protective_fefco_code(state: PipelineState) -> str:
+    if state.features.weight_kg > 10.0:
+        return "0203"
+    if state.medium == WrappingMedium.FLUTE_MEDIUM:
+        return "0215"
+    return "0203"
+
+
+def recommend(
+    product: ProductInput,
+    registry: ModelRegistry | None = None,
+    use_rules_fallback: bool = True,
+) -> PackagingRecommendation:
+    reg = registry or get_registry()
+    state = _run_pipeline(product, reg, use_rules_fallback)
+    return _build_recommendation(product, state, state.fefco)
+
+
+def recommend_options(
+    product: ProductInput,
+    registry: ModelRegistry | None = None,
+    use_rules_fallback: bool = True,
+) -> PackagingOptionsResponse:
+    reg = registry or get_registry()
+    base_state = _run_pipeline(product, reg, use_rules_fallback)
+
+    recommended = _build_recommendation(product, base_state, base_state.fefco)
+
+    ranked_fefco = _rank_fefco_codes(base_state)
+    efficient_code = next(
+        (code for code, _ in ranked_fefco if code != base_state.fefco.code),
+        ranked_fefco[0][0],
+    )
+    efficient_fefco = _fefco_style_for_code(base_state, efficient_code, confidence=0.85)
+    efficient = _build_recommendation(product, base_state, efficient_fefco)
+
+    protective_rounds = min(base_state.rounds + 1, 6)
+    protective_inner, protective_inner_conf = predict_inner_dimensions(
+        base_state.features,
+        base_state.medium,
+        protective_rounds,
+        base_state.flute_spec,
+        reg,
+        use_rules_fallback,
+    )
+    protective_state = PipelineState(
+        features=base_state.features,
+        medium=base_state.medium,
+        wrapping_conf=base_state.wrapping_conf,
+        flute_spec=base_state.flute_spec,
+        flute_conf=base_state.flute_conf,
+        rounds=protective_rounds,
+        rounds_conf=base_state.rounds_conf,
+        inner=protective_inner,
+        inner_conf=protective_inner_conf,
+        fefco=base_state.fefco,
+    )
+    protective_code = _protective_fefco_code(protective_state)
+    protective_fefco = _fefco_style_for_code(protective_state, protective_code, confidence=0.8)
+    protective = _build_recommendation(product, protective_state, protective_fefco)
+
+    options = [
+        PackagingOption(
+            id="recommended",
+            label="Recommended",
+            tagline="Best overall fit from the model pipeline",
+            recommendation=recommended,
+        ),
+        PackagingOption(
+            id="efficient",
+            label="Space efficient",
+            tagline="Minimizes void space inside the box",
+            recommendation=efficient,
+        ),
+        PackagingOption(
+            id="protective",
+            label="Extra protection",
+            tagline="More cushioning and a sturdier box style",
+            recommendation=protective,
+        ),
+    ]
+
+    return PackagingOptionsResponse(inputs=product, options=options)
